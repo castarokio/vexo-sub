@@ -3754,7 +3754,7 @@ function createServer({host='127.0.0.1',port=4781,cloudSecret=''}={}){
         if(env.ALLOW_CLOUD_SEED!=='1'){
           res.writeHead(403,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'seed_disabled'}));return;
         }
-        if(db.products.length>10||db.orders.length>0){
+        if(db.products.length>10){
           res.writeHead(409,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'already_seeded'}));return;
         }
         try{
