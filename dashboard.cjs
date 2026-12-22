@@ -726,7 +726,7 @@ async function api(body){
   catch{
     throw Error(body.op==='adjustBalance'?'انقطع الاتصال. راجع سجل المحفظة قبل إعادة المحاولة.':'تعذر الوصول إلى البوت المحلي. تحقق من التشغيل.');
   }
-  if(r.status===403){
+  if(r.status===401||r.status===403){
     $('sessionWarning').hidden=false;
     $('liveLabel').textContent='غير متصل';
     $('liveDot').className='dot err';

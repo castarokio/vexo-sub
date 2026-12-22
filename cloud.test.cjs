@@ -164,6 +164,21 @@ test('Vercel admin proxy exchanges /auth/magic for 15-min HttpOnly cookie and ga
     const okApi = await reqHttp(port, 'POST', '/api', { Host: '127.0.0.1:' + port, Origin: 'http://127.0.0.1:' + port, Cookie: 'vexo_sid=' + validSess, 'Content-Type': 'application/json' }, '{"op":"summary"}');
     assert.equal(okApi.status, 200);
     assert.equal(JSON.parse(okApi.text).proxied, true);
+
+    const emojiOk = await reqHttp(port, 'GET', '/emoji/5195033767969839232.webp', { Host: '127.0.0.1:' + port, Cookie: 'vexo_sid=' + validSess });
+    assert.equal(emojiOk.status, 200);
+    assert.match(String(emojiOk.headers['content-type'] || ''), /image\/webp/);
+
+    const bannerOk = await reqHttp(port, 'GET', '/assets/welcome-banner.jpg', { Host: '127.0.0.1:' + port, Cookie: 'vexo_sid=' + validSess });
+    assert.equal(bannerOk.status, 200);
+    assert.match(String(bannerOk.headers['content-type'] || ''), /image\/jpeg/);
+
+    const badLogoutOrigin = await reqHttp(port, 'POST', '/auth/logout', { Host: '127.0.0.1:' + port, Origin: 'https://evil.example', Cookie: 'vexo_sid=' + validSess });
+    assert.equal(badLogoutOrigin.status, 403);
+
+    const expiredApi = await reqHttp(port, 'POST', '/api', { Host: '127.0.0.1:' + port, Origin: 'http://127.0.0.1:' + port, Cookie: 'vexo_sid=expired-token-000000000000000000000000', 'Content-Type': 'application/json' }, '{"op":"summary"}');
+    assert.equal(expiredApi.status, 401);
+    assert.match(String(expiredApi.headers['set-cookie'] || ''), /Max-Age=0/);
   } finally {
     server.closeAllConnections?.();
     await new Promise(r => server.close(r));

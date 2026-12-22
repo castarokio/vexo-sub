@@ -136,7 +136,7 @@ function createHandler({ env = process.env, fetchImpl = globalThis.fetch } = {})
     const cfg = getConfig(env);
     const nonce = randomUUID();
     setSecurityHeaders(res, nonce);
-    const reqUrl = new URL(req.url || '/', 'https://' + (req.headers.host || 'localhost'));
+    const reqUrl = new URL(req.url || '/', 'https://' + (req.headers['x-forwarded-host'] || req.headers.host || 'localhost'));
     const pathname = reqUrl.pathname;
     const isSecure = String(req.headers['x-forwarded-proto'] || 'https').includes('https');
 
@@ -179,6 +179,7 @@ function createHandler({ env = process.env, fetchImpl = globalThis.fetch } = {})
     }
 
     if (pathname === '/auth/logout' && req.method === 'POST') {
+      if (req.headers.origin && !expectedOriginOk(req)) return json(res, 403, { error: 'Invalid origin' });
       const sessionToken = parseCookies(req.headers.cookie)[COOKIE_NAME] || '';
       if (sessionToken) {
         await fetchImpl(`${cfg.railwayUrl}/cloud/revoke-session`, {
