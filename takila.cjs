@@ -1,7 +1,7 @@
 'use strict';
 // VEXO SUB v1.3 (USDT pricing, Rule-of-2 catalog, tiered pricing, 3s watcher). No real charges or supplier purchases in preview.
 const fs=require('node:fs'), path=require('node:path'), http=require('node:http');
-const {randomUUID,randomBytes,timingSafeEqual}=require('node:crypto'), env=process.env;
+const {randomUUID,randomBytes,timingSafeEqual,createHash}=require('node:crypto'), env=process.env;
 const {openStore,parseUsdtCents,fmtUsdt,sanitizeMultiline,normalizeCode,validatePayoutDestination,PAYOUT_METHODS,DAY}=require('./db.cjs');
 const {brands,brandByKey,navigation,brandFor}=require('./brands.cjs');
 const ui=require('./storefront.cjs');
@@ -3574,6 +3574,70 @@ async function manualRefresh(target){
 function parseTelegramCommand(text,owner){
   return parseTgCmd(text,owner,{searchPending,verifyPending,redeemPending,withdrawPending,baridiPending});
 }
+// Admin-only one-time magic-link tokens (5 min to open) and cloud sessions (15 min lifetime), stored hashed in memory.
+const ADMIN_MAGIC_TTL_MS=5*60*1000;
+const ADMIN_SESSION_TTL_MS=15*60*1000;
+const adminMagicTokens=new Map();
+const adminCloudSessions=new Map();
+const hashOpaque=s=>createHash('sha256').update(String(s||'')).digest('hex');
+function pruneTokenMap(map,now=Date.now()){
+  for(const [k,exp] of map){if(exp<=now)map.delete(k)}
+}
+function issueAdminMagicToken(now=Date.now()){
+  pruneTokenMap(adminMagicTokens,now);
+  while(adminMagicTokens.size>=20)adminMagicTokens.delete(adminMagicTokens.keys().next().value);
+  const raw=randomBytes(32).toString('base64url');
+  adminMagicTokens.set(hashOpaque(raw),now+ADMIN_MAGIC_TTL_MS);
+  return {token:raw,expiresAt:now+ADMIN_MAGIC_TTL_MS};
+}
+function consumeAdminMagicToken(raw,now=Date.now()){
+  pruneTokenMap(adminMagicTokens,now);
+  if(typeof raw!=='string'||raw.length<32||raw.length>128)return null;
+  const key=hashOpaque(raw);
+  const exp=adminMagicTokens.get(key);
+  adminMagicTokens.delete(key); // strictly single-use
+  if(!exp||exp<=now)return null;
+  pruneTokenMap(adminCloudSessions,now);
+  while(adminCloudSessions.size>=10)adminCloudSessions.delete(adminCloudSessions.keys().next().value);
+  const sessionToken=randomBytes(32).toString('base64url');
+  const expiresAt=now+ADMIN_SESSION_TTL_MS;
+  adminCloudSessions.set(hashOpaque(sessionToken),expiresAt);
+  return {sessionToken,expiresAt,expiresIn:Math.floor(ADMIN_SESSION_TTL_MS/1000)};
+}
+function verifyAdminCloudSession(raw,now=Date.now()){
+  pruneTokenMap(adminCloudSessions,now);
+  if(typeof raw!=='string'||raw.length<32||raw.length>128)return false;
+  const exp=adminCloudSessions.get(hashOpaque(raw));
+  return Boolean(exp&&exp>now);
+}
+function revokeAdminCloudSession(raw){
+  if(typeof raw!=='string'||!raw)return false;
+  return adminCloudSessions.delete(hashOpaque(raw));
+}
+async function sendAdminPanelLink(chatId){
+  const baseUrl=String(env.ADMIN_PANEL_URL||'').replace(/\/+$/,'');
+  const lang=(safeOwn(db.storeLanguage,'admin')&&db.storeLanguage.admin)||db.settings.defaultLang||'ar';
+  const rtl=lang==='ar';
+  const d=ui.createDoc(rtl);
+  if(!baseUrl||!/^https:\/\//i.test(baseUrl)){
+    d.title('alert',rtl?'رابط لوحة التحكم غير مضبوط':'Admin panel URL is not configured');
+    const rm=renderMessage(d.build([]),true);
+    return tg('sendMessage',{chat_id:chatId,text:rm.text,entities:rm.entities,link_preview_options:{is_disabled:true}});
+  }
+  const {token}=issueAdminMagicToken();
+  const url=baseUrl+'/auth/magic?t='+encodeURIComponent(token);
+  d.title('shield',rtl?'رابط الدخول إلى لوحة التحكم':'Admin Panel Login Link');
+  d.nl(2).block(b=>{
+    b.icon('clock').add(rtl?'صالح لمرة واحدة لفتح الجلسة (5 دقائق)':'Single-use link (5 min to open)');
+    b.nl().icon('info').add(rtl?'مدة الجلسة: 15 دقيقة من وقت الفتح':'Session expires 15 minutes after opening');
+  });
+  d.nl(2).icon('alert').add(rtl?'لا تشارك هذا الرابط مع أي شخص.':'Do not share this link with anyone.');
+  const view=d.build([[{key:'link',label:rtl?'فتح لوحة التحكم':'Open Admin Panel',url,style:'primary'}]]);
+  const rm=renderMessage(view,true);
+  const kb=keyboard(view,true);
+  return tg('sendMessage',{chat_id:chatId,text:rm.text,entities:rm.entities,link_preview_options:{is_disabled:true},reply_markup:kb});
+}
+
 async function handle(u){
   // Auto-delete join/leave service messages in groups, supergroups and channels where the bot is admin.
   const svc=u.message||u.channel_post;
@@ -3594,6 +3658,10 @@ async function handle(u){
   const entity=m.entities?.find(e=>e.type==='custom_emoji'&&/^\d{15,21}$/.test(e.custom_emoji_id||''));
   if(!q&&isAdmin&&pick&&entity&&Object.hasOwn(icons,pick[1])){
     action({op:'emoji',id:pick[1],value:entity.custom_emoji_id});
+  }
+  if(!q&&isAdmin&&/^\/(?:panel|admin)(?:@[a-z0-9_]+)?\s*$/i.test(String(m.text||'').trim())){
+    await sendAdminPanelLink(m.chat.id);
+    return;
   }
   visitors.set(owner,who);capMap(visitors,owner);
   let cmd=q?.data||parseTelegramCommand(m.text,owner);
@@ -3750,6 +3818,37 @@ function createServer({host='127.0.0.1',port=4781,cloudSecret=''}={}){
         res.end(JSON.stringify({error:'unauthorized'}));
         return;
       }
+      if(reqPath==='/cloud/consume-magic'&&req.method==='POST'){
+        try{
+          const chunks=[];let total=0;
+          for await(const c of req){total+=c.length;if(total>4096)throw Error('too_large');chunks.push(c)}
+          const b=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
+          const resTok=consumeAdminMagicToken(String(b.token||''));
+          if(!resTok){res.writeHead(401,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'invalid_or_expired_link'}));return}
+          res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({ok:true,...resTok}));
+        }catch{res.writeHead(400,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'bad_request'}))}
+        return;
+      }
+      if(reqPath==='/cloud/verify-session'&&req.method==='POST'){
+        try{
+          const chunks=[];let total=0;
+          for await(const c of req){total+=c.length;if(total>4096)throw Error('too_large');chunks.push(c)}
+          const b=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
+          const valid=verifyAdminCloudSession(String(b.sessionToken||''));
+          res.writeHead(valid?200:401,{'Content-Type':'application/json'});res.end(JSON.stringify({ok:valid}));
+        }catch{res.writeHead(400,{'Content-Type':'application/json'});res.end(JSON.stringify({ok:false}))}
+        return;
+      }
+      if(reqPath==='/cloud/revoke-session'&&req.method==='POST'){
+        try{
+          const chunks=[];let total=0;
+          for await(const c of req){total+=c.length;if(total>4096)throw Error('too_large');chunks.push(c)}
+          const b=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
+          revokeAdminCloudSession(String(b.sessionToken||''));
+          res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({ok:true}));
+        }catch{res.writeHead(400,{'Content-Type':'application/json'});res.end(JSON.stringify({ok:false}))}
+        return;
+      }
       if(reqPath==='/cloud/seed'&&req.method==='POST'){
         if(env.ALLOW_CLOUD_SEED!=='1'){
           res.writeHead(403,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'seed_disabled'}));return;
@@ -3804,6 +3903,10 @@ function createServer({host='127.0.0.1',port=4781,cloudSecret=''}={}){
     if(!cloudMode&&reqPath==='/'&&req.method==='GET'){
       res.setHeader('Content-Type','text/html; charset=utf-8');
       res.end(html.replaceAll('__NONCE__',nonce));return;
+    }
+    const cloudSessionHeader=String(req.headers['x-cloud-admin-session']||'');
+    if(cloudMode&&reqPath==='/api'&&cloudSessionHeader&&!verifyAdminCloudSession(cloudSessionHeader)){
+      res.writeHead(401,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'session_expired'}));return;
     }
     const localOk=req.headers['x-studio']===nonce&&req.headers.origin==='http://'+expectedHost;
     if(req.method!=='POST'||reqPath!=='/api'||!(cloudMode?isCloudAuthorized(req):localOk)){
@@ -4145,6 +4248,7 @@ module.exports={
   watcher,calculateRetailCents,resolveTelegramOwner,previewUserIds,publicModeEnabled,checkoutMode,liveFulfillmentEnabled,withdrawalsEnabled,forceJoinEnabled,requiredJoinChats,checkUserJoined,joinRequiredView,validatePayoutDestination,PAYOUT_METHODS,
   ds,dsMoney,dsQuote,dsPayload,dsResult,lookupDs,normalizeDs,
   tvr,tvrMoney,tvrQuote,tvrPayload,tvrResult,lookupTvr,normalizeTvr,
-  tiger,TIGER_ALLOWED_IDS,tigerMoney,tigerQuote,tigerPayload,tigerResult,lookupTiger,normalizeTiger
+  tiger,TIGER_ALLOWED_IDS,tigerMoney,tigerQuote,tigerPayload,tigerResult,lookupTiger,normalizeTiger,
+  issueAdminMagicToken,consumeAdminMagicToken,verifyAdminCloudSession,revokeAdminCloudSession
 };
 if(require.main===module)start();
