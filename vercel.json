@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "functions": {
+    "api/admin.js": {
+      "includeFiles": "{dashboard.cjs,emoji-cache/**,assets/**}",
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    { "source": "/api", "destination": "/api/admin" },
+    { "source": "/auth/:path*", "destination": "/api/admin" },
+    { "source": "/emoji/:path*", "destination": "/api/admin" },
+    { "source": "/assets/:path*", "destination": "/api/admin" },
+    { "source": "/", "destination": "/api/admin" }
+  ]
+}

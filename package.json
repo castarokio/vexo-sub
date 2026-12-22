@@ -1,0 +1,13 @@
+{
+  "name": "vexo-sub",
+  "version": "1.3.0",
+  "private": true,
+  "description": "VEXO SUB Telegram digital storefront & cloud admin proxy",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node takila.cjs",
+    "test": "node --test"
+  }
+}

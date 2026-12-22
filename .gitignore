@@ -1,0 +1,10 @@
+takila-preview.json*
+.env*
+*.log
+*.key
+*.pem
+telegram_session*
+scratch/
+node_modules/
+.vercel/
+.next/

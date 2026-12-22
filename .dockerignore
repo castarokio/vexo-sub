@@ -1,0 +1,17 @@
+.env*
+takila-preview.json*
+*.log
+*.key
+*.pem
+telegram_session*
+.git
+.vercel
+scratch
+node_modules
+*.test.cjs
+api/
+vercel.json
+catalog-preview.png
+README.md
+AGENTS.md
+docs/
