@@ -3632,10 +3632,11 @@ async function sendAdminPanelLink(chatId){
     b.nl().icon('info').add(rtl?'مدة الجلسة: 15 دقيقة من وقت الفتح':'Session expires 15 minutes after opening');
   });
   d.nl(2).icon('alert').add(rtl?'لا تشارك هذا الرابط مع أي شخص.':'Do not share this link with anyone.');
-  const view=d.build([[{key:'link',label:rtl?'فتح لوحة التحكم':'Open Admin Panel',url,style:'primary'}]]);
+  const view=d.build([]);
   const rm=renderMessage(view,true);
-  const kb=keyboard(view,true);
-  return tg('sendMessage',{chat_id:chatId,text:rm.text,entities:rm.entities,link_preview_options:{is_disabled:true},reply_markup:kb});
+  const btnIcon=custom.link&&/^\d{15,21}$/.test(custom.link)?custom.link:null;
+  const replyMarkup={inline_keyboard:[[{text:rtl?'فتح لوحة التحكم':'Open Admin Panel',url,style:'primary',...(btnIcon?{icon_custom_emoji_id:btnIcon}:{}) }]]};
+  return tg('sendMessage',{chat_id:chatId,text:rm.text,entities:rm.entities,link_preview_options:{is_disabled:true},reply_markup:replyMarkup});
 }
 
 async function handle(u){
