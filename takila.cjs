@@ -509,7 +509,7 @@ function summary(){
     alertsMuted:realCustomers.filter(c=>c.notifications===false).length,
     totalWalletCents:realCustomers.reduce((a,c)=>a+(c.balanceCents||0),0)
   };
-  const supplierKeys=['hmk','assm','bat','ds','tvr','tiger'];
+  const supplierKeys=['hmk','assm','bat','ds','tvr','tiger','bunny'];
   const supplierStats=Object.fromEntries(supplierKeys.map(k=>[k,{routed:0,inStock:0,lowWallet:0,offers:0}]));
   for(const g of liveCatalog){
     for(const o of g.offers){if(supplierStats[o.source])supplierStats[o.source].offers++}
@@ -526,7 +526,7 @@ function summary(){
     {role:'stock',label:'Stock Feed Target',envKey:'STOCK_CHANNEL_ID',configured:Boolean(getStockChannelId()),chatType:chatTypeCache.get(getStockChannelId())||'',enabled:Boolean(db.settings.watcher?.stockChannelBroadcastEnabled)},
     {role:'channel',label:'Public Channel',envKey:'PUBLIC_CHANNEL_ID',configured:Boolean(getPublicChannelId()),chatType:chatTypeCache.get(getPublicChannelId())||'',enabled:Boolean(db.settings.watcher?.channelBroadcastEnabled)}
   ];
-  const connectedSuppliers=[Boolean(env.HMK_KEY),Boolean(env.ASSM_KEY),Boolean(env.STOREBAT_KEY),Boolean(env.DIGITSPOT_KEY),Boolean(env.TOOLVERIO_KEY),Boolean(env.TIGER_KEY)].filter(Boolean).length;
+  const connectedSuppliers=[Boolean(env.HMK_KEY),Boolean(env.ASSM_KEY),Boolean(env.STOREBAT_KEY),Boolean(env.DIGITSPOT_KEY),Boolean(env.TOOLVERIO_KEY),Boolean(env.TIGER_KEY),Boolean(env.BUNNY_KEY)].filter(Boolean).length;
   const creditedTopups=credits.filter(t=>t.method!=='redeem_code');
   const tierOpts={tiers:db.settings.pricingTiers||DEFAULT_TIERS,roundStepCents:db.settings.roundStepCents??5};
   return {
@@ -644,6 +644,7 @@ function summary(){
       ds:{status:ds.status,connected:Boolean(env.DIGITSPOT_KEY),balance:ds.balance,currency:ds.currency,count:ds.catalog.length,updated:ds.updated,until:ds.until,latencyMs:ds.latencyMs,errCount:ds.errCount},
       tvr:{status:tvr.status,connected:Boolean(env.TOOLVERIO_KEY),balance:tvr.balance,currency:tvr.currency,count:tvr.catalog.length,updated:tvr.updated,until:tvr.until,latencyMs:tvr.latencyMs,errCount:tvr.errCount,rateLimitRemaining:tvr.rateLimitRemaining},
       tiger:{status:tiger.status,connected:Boolean(env.TIGER_KEY),balance:tiger.balance,currency:tiger.currency,count:tiger.catalog.length,updated:tiger.updated,until:tiger.until,latencyMs:tiger.latencyMs,errCount:tiger.errCount,keyExpiresAt:tiger.keyExpiresAt,discountPct:tiger.discountPct},
+      bunny:{status:bunny.status,connected:Boolean(env.BUNNY_KEY),balance:bunny.balance,currency:bunny.currency,count:bunny.catalog.length,updated:bunny.updated,until:bunny.until,latencyMs:bunny.latencyMs,errCount:bunny.errCount},
       telegram:{status:tgStatus,connected:Boolean(env.TELEGRAM_BOT_TOKEN&&primaryAdminId())}
     },
     telegram:tgStatus,bat:batStatus,
@@ -657,6 +658,9 @@ function summary(){
     tiger:tiger.status,tigerBalance:tiger.balance,tigerCurrency:tiger.currency,
     tigerCatalog:tiger.catalog.map(p=>({id:p.id,name:clean(p.name)||String(p.name).slice(0,90),price:p.price,stock:p.in_stock?p.stock??'Available':0,
       eligible:usableTiger(p),delivery:p.delivery,wait:p.may_wait,input:p.input_required})),
+    bunny:bunny.status,bunnyBalance:bunny.balance,bunnyCurrency:bunny.currency,
+    bunnyCatalog:bunny.catalog.map(p=>({id:p.id,name:clean(p.name)||String(p.name).slice(0,90),price:p.price,stock:p.in_stock?p.stock??'Available':0,
+      eligible:usableBunny(p),delivery:p.delivery,wait:p.may_wait,input:p.input_required})),
     hmk:hmk.status,balance:hmk.balance,
     assm:assm.status,assmBalance:assm.balance,assmCurrency:assm.currency,
     assmCatalog:assm.catalog.map(p=>({id:p.id,name:clean(p.name)||String(p.name).slice(0,90),price:p.price,stock:p.in_stock?p.stock??'Available':0,
@@ -676,6 +680,7 @@ function action(a){
   if(a.op==='ds')return addDs(a.id,resolvePriceCents(a));
   if(a.op==='tvr')return addTvr(a.id,resolvePriceCents(a));
   if(a.op==='tiger')return addTiger(a.id,resolvePriceCents(a));
+  if(a.op==='bunny')return addBunny(a.id,resolvePriceCents(a));
   if(a.op==='pause'){
     db.paused=!db.paused;
     store.recordAudit('admin',db.paused?'shop.pause':'shop.resume','shop',db.paused?'Paused storefront':'Resumed storefront');
@@ -741,11 +746,11 @@ function action(a){
     }
     if(a.supplierPin!==undefined){
       const pin=String(a.supplierPin||'');
-      if(!['','hmk','assm','bat','ds','tvr','tiger'].includes(pin))throw Error('Invalid supplier pin');
+      if(!['','hmk','assm','bat','ds','tvr','tiger','bunny'].includes(pin))throw Error('Invalid supplier pin');
       p.supplierPin=pin;
     }
     if(a.blockedSources!==undefined){
-      const validSrc=new Set(['hmk','assm','bat','ds','tvr','tiger']);
+      const validSrc=new Set(['hmk','assm','bat','ds','tvr','tiger','bunny']);
       p.blockedSources=Array.isArray(a.blockedSources)?[...new Set(a.blockedSources.map(String).filter(x=>validSrc.has(x)))]:[];
     }
     if(a.deliveryMode!==undefined){
@@ -1101,7 +1106,7 @@ function action(a){
     let warrantyDays=live?.best?.warranty_days||null;
     if(live?.best){
       const src=live.best.source,rid=live.best.id;
-      const arr=src==='hmk'?hmk.catalog:src==='assm'?assm.catalog:src==='ds'?ds.catalog:src==='tvr'?tvr.catalog:src==='tiger'?tiger.catalog:src==='bat'?batCatalog:[];
+      const arr=src==='hmk'?hmk.catalog:src==='assm'?assm.catalog:src==='ds'?ds.catalog:src==='tvr'?tvr.catalog:src==='tiger'?tiger.catalog:src==='bunny'?bunny.catalog:src==='bat'?batCatalog:[];
       const rawItem=arr.find(x=>String(x.id)===String(rid));
       if(rawItem?.description)rawDesc=String(rawItem.description);
       if(rawItem?.warranty_days)warrantyDays=rawItem.warranty_days;
@@ -2928,6 +2933,123 @@ async function inspectTiger({productsOnly=false}={}){
   }
 }
 
+// Bunny AI Reseller API v1 contract (https://bunnytoolsbot.tech).
+// Curated allowlist only: excludes all SMM fake engagement & proxy SKUs.
+// Note: Bunny has no Idempotency-Key or order lookup; fulfill.cjs sends uncertain failures to Review.
+const BUNNY_ALLOWED_IDS=new Set([
+  2,   // Hotmail Good Quality
+  11,  // Spotify Premium 3M Redeem Link
+  13,  // Adobe Express 1Y Coupon
+  14,  // Surfshark VPN 2M Coupon
+  26,  // Microsoft 365 Enterprise Account
+  29,  // Outlook Mails Good Quality
+  33,  // ElevenLabs 100K Credits 1M FW
+  34,  // Eleven Reader Ultra 12M Coupon
+  35,  // iLovePDF Premium 1Y Account
+  36,  // Apple Music 5M Activation Link
+  38,  // Notion Business 3M Coupon
+  40,  // LinkedIn Career 3M
+  41,  // Amazon Prime Video 6M
+  44,  // Figma Pro Edu Account
+  45,  // Crunchyroll Premium 1M Link
+  52,  // Amazon Prime Video 1M
+  53,  // NordVPN 3M Accounts
+  56,  // Genuine Windows 10/11 Pro Activation Key
+  58,  // JetBrains Edu 12M
+  59,  // Coursera Premium 12M (NW)
+  62,  // Google Mail Accounts - High Quality
+  63,  // Google Veo 3 Ultra 45k Credits 30D
+  80,  // Grok Premium 30D Private Account
+  81,  // ElevenLabs 500K Credits 1M FW
+  82,  // ElevenLabs 1M Credits 1M FW
+  91,  // Notion Plus 12M Account
+  99,  // Udemy Personal Account 1M Private
+  106, // GitHub Student Developer Pack 2Y
+  151, // Adobe Express 6M Promo Link
+  152, // Picsart Pro 6M
+  165, // NordVPN 30D
+  184, // Proton VPN 30D
+  224, // Spotify Premium 4M Ready Account
+  226  // CapCut Pro 1M 4600 AI Credits
+]);
+const bunny={status:'Not connected',catalog:[],balance:null,currency:'USD',until:0,updated:0,latencyMs:0,errCount:0,balAt:0,lastPollAt:0};
+function bunnyQuote(p,q){
+  if(!p||!Number.isSafeInteger(q)||q<1||p.currency!=='USD'||p.in_stock!==true||
+    (p.stock!==null&&(!Number.isSafeInteger(p.stock)||p.stock<q)))throw Error('Unavailable');
+  const unit=dollars(p.price);
+  if(unit<=0||!Number.isSafeInteger(q*unit))throw Error('Invalid price');
+  return q*unit;
+}
+async function bunnyRead(resource){
+  if(!env.BUNNY_KEY||!/^(profile|products|stock\/\d{1,8})$/i.test(resource))throw Error('Invalid lookup');
+  if(Date.now()<bunny.until)throw Error('Rate limited');
+  const r=await fetch('https://bunnytoolsbot.tech/api/v1/'+resource,{
+    method:'GET',headers:{'X-API-Key':env.BUNNY_KEY},redirect:'error',signal:AbortSignal.timeout(20000)
+  });
+  if(r.status===401||r.status===403){
+    bunny.until=Date.now()+900000;
+    throw Error('Auth rejected');
+  }
+  if(r.status===429){
+    bunny.until=applyRetryHeader(r.headers);
+    throw Error('Rate limited');
+  }
+  if(!r.ok)throw Error('Check Bunny connection');
+  return r.json();
+}
+function normalizeBunny(list){
+  return list.filter(p=>p&&Number.isSafeInteger(Number(p.product_id))&&BUNNY_ALLOWED_IDS.has(Number(p.product_id))&&
+    typeof p.name==='string'&&p.name.trim()&&String(p.category||'').toLowerCase()!=='smm services'&&
+    Number.isFinite(Number(p.base_price))&&Number(p.base_price)>0).map(p=>{
+    const id=Number(p.product_id);
+    const name=p.name.trim().replace(/\s+/g,' ').slice(0,120);
+    const cat=typeof p.category==='string'?p.category.trim():'';
+    const stock=Number.isSafeInteger(Number(p.stock_count))&&Number(p.stock_count)>=0?Number(p.stock_count):0;
+    const rawDesc=typeof p.description==='string'?p.description.replace(/<tg-emoji[^>]*>.*?<\/tg-emoji>/gi,'').replace(/<[^>]+>/g,'').trim():'';
+    const wDays=/\b(nw|no warranty)\b/i.test(name+' '+rawDesc)?0:/\bfw\b|\bfull warranty\b/i.test(name+' '+rawDesc)?30:null;
+    const spec=extractSpec({name,description:rawDesc,warranty_days:wDays});
+    return {
+      source:'bunny',id,name,category:cat,price:Number(p.base_price).toFixed(2),currency:'USD',
+      stock,in_stock:stock>0,min_qty:1,max_qty:100,warranty_days:wDays,
+      delivery:'instant',may_wait:false,input_required:false,description:rawDesc,spec
+    };
+  });
+}
+function usableBunny(p){
+  if(p==null||p.input_required||!Number.isSafeInteger(p.id)||typeof p.name!=='string')return false;
+  try{return bunnyQuote(p,1)>0}catch{return false}
+}
+function addBunny(id,priceCents){
+  const g=catalog().find(g=>g.offers.some(x=>x.source==='bunny'&&x.id===Number(id)));
+  publish(g?.id,priceCents);
+}
+async function inspectBunny({productsOnly=false}={}){
+  const t0=Date.now();
+  bunny.lastPollAt=t0;
+  try{
+    if(!productsOnly||!bunny.balAt||Date.now()-bunny.balAt>=60000){
+      const prof=await bunnyRead('profile');
+      if(prof?.success===true&&Number.isFinite(Number(prof.balance))){
+        bunny.balance=Number(prof.balance).toFixed(2);
+        bunny.currency='USD';
+        bunny.balAt=Date.now();
+      }
+    }
+    const reply=await bunnyRead('products');
+    if(!Array.isArray(reply?.products))throw Error('Invalid list');
+    bunny.catalog=normalizeBunny(reply.products);
+    bunny.errCount=0;bunny.updated=Date.now();bunny.latencyMs=Date.now()-t0;
+    bunny.status='Read only · '+bunny.catalog.length+' curated';
+    return {ok:true};
+  }catch{
+    bunny.errCount++;bunny.latencyMs=Date.now()-t0;
+    const limited=bunny.until>Date.now();
+    if(bunny.errCount>=5&&!limited){bunny.catalog=[];bunny.updated=0;bunny.balance=null}
+    bunny.status=limited?'Paused / auth or rate limit (cached)':'Transient retry ('+bunny.errCount+')';
+    return {ok:false,rateLimited:limited};
+  }
+}
+
 // StoreBat contract. Only products and quote are connected to the preview.
 function batRequest(kind,id,ref){
   if(kind!=='products'&&(!Number.isSafeInteger(id)||id<1))throw Error('Invalid ID');
@@ -2999,6 +3121,13 @@ function catalog(){
       plans.push({...p,source:'tiger',cost,funded:tigerBal===null||cost===null||cost<=tigerBal});
     }
   }
+  if(now-bunny.updated<180000){
+    const bunnyBal=safeParse(dollars,bunny.balance);
+    for(const p of bunny.catalog){
+      const cost=usableBunny(p)?bunnyQuote(p,1):null;
+      plans.push({...p,source:'bunny',cost,funded:bunnyBal===null||cost===null||cost<=bunnyBal});
+    }
+  }
   if(now-batUpdated<180000)plans.push(...batCatalog);
   const grouped=groupOffers(plans);
   const prodById=new Map(db.products.filter(p=>p.routed).map(p=>[p.id,p]));
@@ -3033,6 +3162,7 @@ function notifyAdminDeposit(topup){
   if(env.DIGITSPOT_KEY)bals.push('DS: '+(ds.balance??'—'));
   if(env.TOOLVERIO_KEY)bals.push('TVR: '+(tvr.balance??'—'));
   if(env.TIGER_KEY)bals.push('TIGER: '+(tiger.balance??'—'));
+  if(env.BUNNY_KEY)bals.push('BUNNY: '+(bunny.balance??'—'));
   if(env.STOREBAT_KEY)bals.push('BAT: quote');
   const ad=ui.createDoc(false);
   ad.title('deposit','New Deposit Credited');
@@ -3481,7 +3611,8 @@ async function pollAllSuppliers(){
   if(env.DIGITSPOT_KEY&&now>=ds.until&&now-ds.lastPollAt>=3200)tasks.push(inspectDs({productsOnly:true}));
   if(env.TOOLVERIO_KEY&&now>=tvr.until&&now-tvr.lastPollAt>=3200)tasks.push(inspectTvr({productsOnly:true}));
   if(env.TIGER_KEY&&now>=tiger.until&&now-tiger.lastPollAt>=3200)tasks.push(inspectTiger({productsOnly:true}));
-  if(!tasks.length)return {ok:true,rateLimited:Boolean((env.HMK_KEY&&now<hmk.until)||(env.ASSM_KEY&&now<assm.until)||(env.STOREBAT_KEY&&now<blockedUntil)||(env.DIGITSPOT_KEY&&now<ds.until)||(env.TOOLVERIO_KEY&&now<tvr.until)||(env.TIGER_KEY&&now<tiger.until)),allFailed:false};
+  if(env.BUNNY_KEY&&now>=bunny.until&&now-bunny.lastPollAt>=8000)tasks.push(inspectBunny({productsOnly:true}));
+  if(!tasks.length)return {ok:true,rateLimited:Boolean((env.HMK_KEY&&now<hmk.until)||(env.ASSM_KEY&&now<assm.until)||(env.STOREBAT_KEY&&now<blockedUntil)||(env.DIGITSPOT_KEY&&now<ds.until)||(env.TOOLVERIO_KEY&&now<tvr.until)||(env.TIGER_KEY&&now<tiger.until)||(env.BUNNY_KEY&&now<bunny.until)),allFailed:false};
   const settled=await Promise.allSettled(tasks);
   const vals=settled.map(s=>s.status==='fulfilled'?s.value:{ok:false});
   return {
@@ -3549,16 +3680,17 @@ const watcher=createWatcher({
     if(ds.errCount>=5||now<ds.until||now-ds.updated>=180000)s.add('ds');
     if(tvr.errCount>=5||now<tvr.until||now-tvr.updated>=180000)s.add('tvr');
     if(tiger.errCount>=5||now<tiger.until||now-tiger.updated>=180000)s.add('tiger');
+    if(bunny.errCount>=5||now<bunny.until||now-bunny.updated>=180000)s.add('bunny');
     if(batErrCount>=5||now<blockedUntil||now-batUpdated>=180000)s.add('bat');
     return s;
   },
   allowChannelCustomEmoji:()=>env.CHANNEL_CUSTOM_EMOJI==='1'||env.CHANNEL_CUSTOM_EMOJI==='true'
 });
 
-const manualSyncAt={hmk:0,assm:0,bat:0,ds:0,tvr:0,tiger:0};
+const manualSyncAt={hmk:0,assm:0,bat:0,ds:0,tvr:0,tiger:0,bunny:0};
 async function manualRefresh(target){
-  const list=target==='all'?['hmk','assm','bat','ds','tvr','tiger']:[target];
-  if(!list.every(k=>['hmk','assm','bat','ds','tvr','tiger'].includes(k)))throw Error('Unknown supplier');
+  const list=target==='all'?['hmk','assm','bat','ds','tvr','tiger','bunny']:[target];
+  if(!list.every(k=>['hmk','assm','bat','ds','tvr','tiger','bunny'].includes(k)))throw Error('Unknown supplier');
   const now=Date.now(),ran=[];
   for(const k of list){
     if(k==='hmk'&&env.HMK_KEY&&now-manualSyncAt.hmk>=15000){manualSyncAt.hmk=now;await inspectHmk();ran.push('HMK')}
@@ -3567,6 +3699,7 @@ async function manualRefresh(target){
     if(k==='ds'&&env.DIGITSPOT_KEY&&now-manualSyncAt.ds>=15000){manualSyncAt.ds=now;await inspectDs();ran.push('DigitSpot')}
     if(k==='tvr'&&env.TOOLVERIO_KEY&&now-manualSyncAt.tvr>=15000){manualSyncAt.tvr=now;await inspectTvr();ran.push('Toolverio')}
     if(k==='tiger'&&env.TIGER_KEY&&now-manualSyncAt.tiger>=15000){manualSyncAt.tiger=now;await inspectTiger();ran.push('Tiger')}
+    if(k==='bunny'&&env.BUNNY_KEY&&now-manualSyncAt.bunny>=15000){manualSyncAt.bunny=now;await inspectBunny();ran.push('Bunny')}
   }
   return {ok:true,synced:ran,note:ran.length?'Synced '+ran.join(', '):'No configured supplier due for manual refresh (15s cooldown).'};
 }
@@ -4215,7 +4348,7 @@ function start(){
   server.listen(port,bindHost,()=>{
     console.log(cloudMode?'VEXO SUB cloud API listening on 0.0.0.0:'+port+' (authenticated)':'VEXO SUB preview at http://127.0.0.1:'+port);
     console.log('Emoji role matches',Object.keys(custom).length,'verified catalog IDs',emojiCatalog.length);
-    if(env.STOREBAT_KEY||env.HMK_KEY||env.ASSM_KEY||env.DIGITSPOT_KEY||env.TOOLVERIO_KEY||env.TIGER_KEY)watcher.start();
+    if(env.STOREBAT_KEY||env.HMK_KEY||env.ASSM_KEY||env.DIGITSPOT_KEY||env.TOOLVERIO_KEY||env.TIGER_KEY||env.BUNNY_KEY)watcher.start();
     if(binance.hasCredentials())binance.checkHealth().catch(()=>{});
     if(bybit.hasCredentials())bybit.checkHealth().catch(()=>{});
     if(env.TELEGRAM_BOT_TOKEN&&(primaryAdminId()||previewUserIds().size)){
@@ -4250,6 +4383,7 @@ module.exports={
   ds,dsMoney,dsQuote,dsPayload,dsResult,lookupDs,normalizeDs,
   tvr,tvrMoney,tvrQuote,tvrPayload,tvrResult,lookupTvr,normalizeTvr,
   tiger,TIGER_ALLOWED_IDS,tigerMoney,tigerQuote,tigerPayload,tigerResult,lookupTiger,normalizeTiger,
+  bunny,BUNNY_ALLOWED_IDS,bunnyQuote,normalizeBunny,usableBunny,
   issueAdminMagicToken,consumeAdminMagicToken,verifyAdminCloudSession,revokeAdminCloudSession
 };
 if(require.main===module)start();

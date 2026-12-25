@@ -637,7 +637,7 @@ const fmtAgo=t=>{if(!t)return 'أبدًا';const s=Math.max(0,Math.round((Date.n
 const fmtUsdt=(c,unit=true)=>Number.isSafeInteger(c)?'$'+(c/100).toFixed(2)+(unit?' USDT':''):'—';
 const fmtDec=c=>Number.isSafeInteger(c)&&c>0?(c/100).toFixed(2):'';
 const usd=c=>Number.isSafeInteger(c)&&c>0?'$'+(c/100).toFixed(2):'—';
-const srcLabel=s=>s==='bat'?'StoreBat':s==='assm'?'ASSM':s==='hmk'?'HMK':s==='ds'?'DigitSpot':s==='tvr'?'Toolverio':s==='tiger'?'Tiger':String(s||'—');
+const srcLabel=s=>s==='bat'?'StoreBat':s==='assm'?'ASSM':s==='hmk'?'HMK':s==='ds'?'DigitSpot':s==='tvr'?'Toolverio':s==='tiger'?'Tiger':s==='bunny'?'Bunny':String(s||'—');
 const brandLabel=(d,k)=>k==='more'?'أخرى':(d.brands||[]).find(b=>b.key===k)?.name||'';
 const validEmojiId=id=>typeof id==='string'&&/^\d{15,21}$/.test(id);
 const collator=new Intl.Collator('ar',{numeric:true,sensitivity:'base'});
@@ -745,7 +745,7 @@ async function change(a,okMsg='تم الحفظ'){
     await refresh(true);
     toast(okMsg,'ok');
     if(a.op==='resolve'&&currentReceipt==='receipt:'+a.id&&isPreviewOpen())await chat(currentReceipt);
-    else if(isPreviewOpen()&&['toggle','pause','price','hmk','assm','ds','tvr','tiger','publish','publishBatch','createProduct','updateProduct','deleteProduct','bulkProducts','settings','customer','adjustBalance','toggleBinanceTopups','toggleBybitTopups','toggleWithdrawals','toggleForceJoin','togglePublicMode','setCheckoutMode','toggleInvoiceStrict','resolveBaridi','updateWithdrawSettings','clearCustomerPayout','resolveWithdrawal','updatePricingTiers','recalculatePrices','updateWatcher','toggleHideOutOfStock','createRedeemCode','toggleRedeemCode','deleteRedeemCode','emoji','resetEmoji'].includes(a.op)){
+    else if(isPreviewOpen()&&['toggle','pause','price','hmk','assm','ds','tvr','tiger','bunny','publish','publishBatch','createProduct','updateProduct','deleteProduct','bulkProducts','settings','customer','adjustBalance','toggleBinanceTopups','toggleBybitTopups','toggleWithdrawals','toggleForceJoin','togglePublicMode','setCheckoutMode','toggleInvoiceStrict','resolveBaridi','updateWithdrawSettings','clearCustomerPayout','resolveWithdrawal','updatePricingTiers','recalculatePrices','updateWatcher','toggleHideOutOfStock','createRedeemCode','toggleRedeemCode','deleteRedeemCode','emoji','resetEmoji'].includes(a.op)){
       await chat('home');
     }
     return res;
@@ -1440,8 +1440,8 @@ function renderProducts(d,uncached){
           '<div class="field"><label for="epNameFr">الاسم بالفرنسية</label><input id="epNameFr" dir="ltr" maxlength="90" value="'+esc(ed.customNameFr)+'" placeholder="ChatGPT Plus · 1 mois"></div>'+
         '</div></div>'+
         '<div class="edit-section"><p class="edit-section-title">توجيه المورد (تثبيت أو حظر مصدر لهذا المنتج)</p><div class="form-grid">'+
-          '<div class="field"><label for="epPin">تثبيت مورد معين</label><select id="epPin"><option value=""'+(((ed.supplierPin??p.supplierPin)||'')===''?' selected':'')+'>تلقائي (الأرخص)</option>'+['hmk','assm','bat','ds','tvr','tiger'].map(k=>'<option value="'+k+'"'+(((ed.supplierPin??p.supplierPin)||'')===k?' selected':'')+'>'+srcLabel(k)+'</option>').join('')+'</select></div>'+
-          '<div class="field" style="grid-column:span 2"><label>حظر مصادر غير موثوقة لهذا المنتج</label><div class="row" style="gap:14px;flex-wrap:wrap;padding-top:6px">'+['hmk','assm','bat','ds','tvr','tiger'].map(k=>'<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);white-space:nowrap;margin:0;cursor:pointer"><input type="checkbox" class="ep-blk" value="'+k+'" style="width:auto;margin:0"'+(((ed.blockedSources??p.blockedSources)||[]).includes(k)?' checked':'')+'> '+srcLabel(k)+'</label>').join('')+'</div></div>'+
+          '<div class="field"><label for="epPin">تثبيت مورد معين</label><select id="epPin"><option value=""'+(((ed.supplierPin??p.supplierPin)||'')===''?' selected':'')+'>تلقائي (الأرخص)</option>'+['hmk','assm','bat','ds','tvr','tiger','bunny'].map(k=>'<option value="'+k+'"'+(((ed.supplierPin??p.supplierPin)||'')===k?' selected':'')+'>'+srcLabel(k)+'</option>').join('')+'</select></div>'+
+          '<div class="field" style="grid-column:span 2"><label>حظر مصادر غير موثوقة لهذا المنتج</label><div class="row" style="gap:14px;flex-wrap:wrap;padding-top:6px">'+['hmk','assm','bat','ds','tvr','tiger','bunny'].map(k=>'<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);white-space:nowrap;margin:0;cursor:pointer"><input type="checkbox" class="ep-blk" value="'+k+'" style="width:auto;margin:0"'+(((ed.blockedSources??p.blockedSources)||[]).includes(k)?' checked':'')+'> '+srcLabel(k)+'</label>').join('')+'</div></div>'+
         '</div></div>'+
         '<div class="edit-section"><div class="spread" style="margin-bottom:8px"><p class="edit-section-title" style="margin:0">البطاقة المنظمة الجديدة (العربية + الإنجليزية المخفية للضغط)</p><button class="sm ghost" type="button" id="epImportDescBtn" data-id="'+esc(p.id)+'">استيراد وإعادة صياغة من API</button></div>'+
           (()=>{const stD=ed.descStructured!==undefined?ed.descStructured:p.descStructured;const arL=structuredToLines(stD?.ar);const enL=structuredToLines(stD?.en);return '<div class="two-col">'+
@@ -1837,7 +1837,7 @@ function renderBroadcasts(d){
 
 function renderSources(d){
   const s=d.suppliers||{},ss=d.supplierStats||{};
-  const sups=[['hmk','HMK Store',s.hmk],['assm','ASSM',s.assm],['bat','StoreBat',s.bat],['ds','DigitSpot',s.ds],['tvr','Toolverio',s.tvr],['tiger','Tiger (منتقى)',s.tiger]];
+  const sups=[['hmk','HMK Store',s.hmk],['assm','ASSM',s.assm],['bat','StoreBat',s.bat],['ds','DigitSpot',s.ds],['tvr','Toolverio',s.tvr],['tiger','Tiger (منتقى)',s.tiger],['bunny','Bunny (منتقى)',s.bunny]];
   const maxOff=Math.max(...sups.map(([k])=>ss[k]?.offers||0),1);
   let h='<section class="panel"><div class="panel-head"><h2>المصادر المتصلة (قراءة فقط)</h2><button class="sm primary" id="refreshAllBtn" type="button">مزامنة الكل</button></div>'+
     '<div class="table-wrap"><table><thead><tr><th>المصدر</th><th>الحالة</th><th class="num">الرصيد</th><th class="num">الكتالوج</th><th class="num">الفائز</th><th class="num">الاستجابة</th><th>التغطية</th><th>إجراء</th></tr></thead><tbody>'+
@@ -1867,13 +1867,14 @@ function renderSources(d){
     ds:['DigitSpot',d.dsCatalog||[],'d','data-add-ds','USD'],
     tvr:['Toolverio',d.tvrCatalog||[],'t','data-add-tvr','USDT'],
     tiger:['Tiger',d.tigerCatalog||[],'g','data-add-tiger','USD'],
+    bunny:['Bunny',d.bunnyCatalog||[],'y','data-add-bunny','USD'],
     bat:['StoreBat',d.batCatalog||[],'b','data-quote','USD']
   };
   const [curLabel,rawItems,prefix,attr,cur]=map[uiState.sourceTab]||map.hmk;
   const sq=uiState.supplierQuery.toLowerCase();
   const items=rawItems.filter(p=>!sq||String(p.name||'').toLowerCase().includes(sq));
   h+='<section class="panel"><div class="panel-head"><h2>كتالوج الاستيراد — '+curLabel+' ('+items.length+')</h2>'+
-    '<div class="seg">'+[['hmk','HMK'],['assm','ASSM'],['ds','DigitSpot'],['tvr','Toolverio'],['tiger','Tiger'],['bat','StoreBat']].map(([k,l])=>'<button type="button" data-stab="'+k+'" aria-pressed="'+(uiState.sourceTab===k)+'">'+l+'</button>').join('')+'</div></div>'+
+    '<div class="seg">'+[['hmk','HMK'],['assm','ASSM'],['ds','DigitSpot'],['tvr','Toolverio'],['tiger','Tiger'],['bunny','Bunny'],['bat','StoreBat']].map(([k,l])=>'<button type="button" data-stab="'+k+'" aria-pressed="'+(uiState.sourceTab===k)+'">'+l+'</button>').join('')+'</div></div>'+
     '<div class="toolbar"><input class="wide" id="supSearch" placeholder="بحث في '+curLabel+'…" value="'+esc(uiState.supplierQuery)+'"></div>'+
     '<div class="table-wrap" tabindex="0" role="region" aria-label="كتالوج الاستيراد"><table><thead><tr><th>الاسم</th><th class="num">التكلفة ('+esc(cur)+')</th><th class="num">المخزون</th><th>التسليم</th><th style="width:170px">إجراء</th></tr></thead><tbody>'+
     items.slice(0,120).map(p=>{
@@ -2440,6 +2441,7 @@ function render(){
   document.querySelectorAll('[data-add-ds]').forEach(b=>b.onclick=()=>change({op:'ds',id:Number(b.dataset.addDs),priceUsd:$('d'+b.dataset.addDs).value.trim()},'تم حفظ سعر DigitSpot'));
   document.querySelectorAll('[data-add-tvr]').forEach(b=>b.onclick=()=>change({op:'tvr',id:Number(b.dataset.addTvr),priceUsd:$('t'+b.dataset.addTvr).value.trim()},'تم حفظ سعر Toolverio'));
   document.querySelectorAll('[data-add-tiger]').forEach(b=>b.onclick=()=>change({op:'tiger',id:b.dataset.addTiger,priceUsd:$('g'+b.dataset.addTiger).value.trim()},'تم حفظ سعر Tiger'));
+  document.querySelectorAll('[data-add-bunny]').forEach(b=>b.onclick=()=>change({op:'bunny',id:Number(b.dataset.addBunny),priceUsd:$('y'+b.dataset.addBunny).value.trim()},'تم حفظ سعر Bunny'));
   document.querySelectorAll('[data-quote]').forEach(b=>b.onclick=async()=>{const id=Number(b.dataset.quote);b.disabled=true;try{const q=await api({op:'quote',id});$('q_'+id).textContent=Object.entries(q).map(([k,v])=>k+' '+v).join(' · ')||'—'}catch(e){toast(e.message,'err')}finally{b.disabled=false}});
   const bindLookup=(fid,oid,fn)=>{const f=$(fid),o=$(oid);if(!f)return;f.onsubmit=async e=>{e.preventDefault();o.textContent='جارٍ الفحص…';try{o.textContent=await fn()}catch{o.textContent='فشل الفحص'}}};
   bindLookup('lookupHmk','hmkOut',async()=>{const r=await api({op:'lookupHmk',kind:$('hmkKind').value,ref:$('hmkRef').value.trim()});return r.error||[r.id,r.state,r.total&&'$'+r.total].filter(Boolean).join(' · ')});

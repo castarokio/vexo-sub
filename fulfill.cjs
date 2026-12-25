@@ -1,6 +1,6 @@
 'use strict';
 // VEXO SUB Live Supplier Fulfillment Engine (strictly opt-in via LIVE_FULFILLMENT_ENABLED=1).
-// Uses exact verified API contracts for HMK, ASSM, DigitSpot, Toolverio, StoreBat, and Tiger.
+// Uses exact verified API contracts for HMK, ASSM, DigitSpot, Toolverio, StoreBat, Tiger, and Bunny.
 // Never logs delivery codes or API keys; caller must atomically debit wallet escrow before invoking.
 
 function extractDeliveryText(source, raw){
@@ -34,6 +34,11 @@ function extractDeliveryText(source, raw){
   if(source==='tiger'){
     if(Array.isArray(raw.delivery)&&raw.delivery.length)return raw.delivery.map(x=>typeof x==='string'?x:String(x??'')).map(s=>s.trim()).filter(Boolean).join('\n');
     if(typeof raw.delivery==='string'&&raw.delivery.trim())return raw.delivery.trim();
+  }
+  if(source==='bunny'){
+    const o=raw.order||raw;
+    if(typeof o.delivered_item==='string'&&o.delivered_item.trim())return o.delivered_item.trim();
+    if(typeof raw.delivered_item==='string'&&raw.delivered_item.trim())return raw.delivered_item.trim();
   }
   return '';
 }
@@ -81,6 +86,16 @@ function buildOrderRequest(source, route, idempotencyKey, env){
       url:'https://bot-production-36e9d811.up.railway.app/api/v1/orders',
       headers:{Authorization:'Bearer '+env.TIGER_KEY,'Idempotency-Key':idempotencyKey,'Content-Type':'application/json'},
       body:{product_id:String(route.id),quantity:1}
+    };
+  }
+  if(source==='bunny'&&env.BUNNY_KEY){
+    const pid=Number(route.id);
+    if(!Number.isSafeInteger(pid)||pid<1)return null;
+    const sellUsd=Number(Math.max((Number(route.cost)||0)/100,0.01).toFixed(2));
+    return {
+      url:'https://bunnytoolsbot.tech/api/v1/order/create',
+      headers:{'X-API-Key':env.BUNNY_KEY,'Content-Type':'application/json'},
+      body:{product_id:pid,quantity:1,selling_price:sellUsd}
     };
   }
   return null;
@@ -179,6 +194,21 @@ function classifyOutcome(source, httpStatus, raw){
       return code?{outcome:'delivered',supplierOrderId:sid,code}:{outcome:'review',reason:'missing_content',supplierOrderId:sid};
     }
     if(st==='processing'||st==='pending')return {outcome:'pending',supplierOrderId:sid};
+    return {outcome:'review',reason:'unknown_status',supplierOrderId:sid};
+  }
+  if(source==='bunny'){
+    const o=raw.order||raw;
+    const sid=String(o.order_id||o.id||'');
+    if(raw.success===true){
+      const code=extractDeliveryText('bunny',raw);
+      return code?{outcome:'delivered',supplierOrderId:sid,code}:{outcome:'review',reason:'missing_content',supplierOrderId:sid};
+    }
+    const msg=String(raw.message||raw.detail||raw.error||'').toLowerCase();
+    if(raw.success===false||httpStatus===400||httpStatus===402||httpStatus===404){
+      if(/insufficient|balance|out of stock|sold out|unavailable|not found|below wholesale/.test(msg))return {outcome:'refund',reason:'rejected'};
+      return {outcome:'review',reason:'rejected'};
+    }
+    // No idempotency key or order lookup on Bunny: keep uncertain responses in Review.
     return {outcome:'review',reason:'unknown_status',supplierOrderId:sid};
   }
   if(httpStatus>=400&&httpStatus<500)return {outcome:'refund',reason:'http_'+httpStatus};
