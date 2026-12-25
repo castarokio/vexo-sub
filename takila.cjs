@@ -3775,8 +3775,12 @@ async function sendAdminPanelLink(chatId){
 async function handle(u){
   // Auto-delete join/leave service messages in groups, supergroups and channels where the bot is admin.
   const svc=u.message||u.channel_post;
-  if(svc?.chat&&['group','supergroup','channel'].includes(svc.chat.type)&&(Array.isArray(svc.new_chat_members)&&svc.new_chat_members.length||svc.left_chat_member)){
-    await tg('deleteMessage',{chat_id:svc.chat.id,message_id:svc.message_id}).catch(()=>{});
+  const isJoinLeave=svc?.chat&&['group','supergroup','channel'].includes(svc.chat.type)&&(
+    (Array.isArray(svc.new_chat_members)&&svc.new_chat_members.length)||
+    svc.new_chat_member||svc.left_chat_member||svc.group_chat_created||svc.supergroup_chat_created
+  );
+  if(isJoinLeave){
+    await tg('deleteMessage',{chat_id:svc.chat.id,message_id:svc.message_id}).catch(e=>console.warn('[svc] deleteMessage failed',svc.chat.id,svc.message_id,e?.message||e));
     return;
   }
   const q=u.callback_query,m=q?.message||u.message,who=q?.from||m?.from;
