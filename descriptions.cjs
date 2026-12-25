@@ -509,7 +509,7 @@ function buildStructuredForLang({spec,rawDesc,cleanTitle,manual,wait,input,warra
   }
 
   const wText=formatWarranty(s.warranty||(warranty>0?{kind:'days',n:warranty}:null),l)
-    ||(l==='ar'?'حسب الباقة':l==='fr'?'Selon l’offre':'Standard');
+    ||(l==='ar'?'حتى التفعيل والفحص الأول بعد التسليم':l==='fr'?'Jusqu’à activation et première vérification':'Until activation and first check after delivery');
   return sanitizeCardLang({summary,accessLine,features,exclusions,warnings,requirements,warrantyLine:(l==='ar'?'الضمان: ':l==='fr'?'Garantie : ':'Warranty: ')+wText});
 }
 
